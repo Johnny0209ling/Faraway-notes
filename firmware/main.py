@@ -1,0 +1,97 @@
+import time
+import json
+import network
+import machine
+import ubinascii
+from umqtt.simple import MQTTClient
+import config
+from self_test import create_display
+from display_manager import Display
+from message_handler import parse
+
+
+def run():
+    oled = create_display(config)
+    display = Display(oled, time.ticks_diff)
+    wlan = network.WLAN(network.STA_IF)
+    wlan.active(True)
+    base = "sc104/%s/faraway/%s" % (config.GROUP_ID, config.DEVICE_ID)
+    client = None
+    pending_acks = []
+    retry_at = time.ticks_ms()
+    last_ping = retry_at
+    last_sync = retry_at
+    backoff = 1000
+
+    def event(name, mid=None):
+        data = {"event": name, "device_id": config.DEVICE_ID}
+        if mid:
+            data["message_id"] = mid
+        # QoS0 avoids umqtt.simple recursive wait_msg while in a callback.
+        # Periodic sync causes duplicate deliveries and repeats lost receipts.
+        client.publish((base + "/up").encode(), json.dumps(data).encode(), retain=False, qos=0)
+
+    def received(topic, raw):
+        try:
+            message = parse(raw)
+            result = display.enqueue(message)
+            print("down", message["message_id"], result)
+            if result == "displayed" and message["message_id"] not in pending_acks:
+                pending_acks.append(message["message_id"])
+        except (ValueError, TypeError, KeyError) as error:
+            print("Rejected packet:", error)
+
+    while True:
+        now = time.ticks_ms()
+        display.tick(now, lambda mid: pending_acks.append(mid))
+        try:
+            if client is None and time.ticks_diff(now, retry_at) >= 0:
+                if not wlan.isconnected():
+                    wlan.connect(config.WIFI_SSID, config.WIFI_PASSWORD)
+                    start = time.ticks_ms()
+                    while not wlan.isconnected():
+                        if time.ticks_diff(time.ticks_ms(), start) > 15000:
+                            raise OSError("Wi-Fi timeout")
+                        display.tick(time.ticks_ms(), lambda mid: pending_acks.append(mid))
+                        time.sleep_ms(50)
+                ident = b"fn-device-" + ubinascii.hexlify(machine.unique_id())
+                candidate = MQTTClient(ident, config.MQTT_HOST, port=config.MQTT_PORT,
+                    user=config.MQTT_USER, password=config.MQTT_PASSWORD, keepalive=60,
+                    ssl=config.MQTT_TLS, ssl_params=config.MQTT_SSL_PARAMS)
+                candidate.set_callback(received)
+                candidate.connect()
+                candidate.sock.settimeout(2)
+                candidate.subscribe((base + "/down").encode(), qos=1)
+                client = candidate
+                event("online")
+                event("sync_request")
+                last_ping = last_sync = now
+                backoff = 1000
+            if client is not None:
+                if not wlan.isconnected():
+                    raise OSError("Wi-Fi disconnected")
+                client.check_msg()
+                while pending_acks:
+                    event("displayed", pending_acks[0])
+                    pending_acks.pop(0)
+                if time.ticks_diff(now, last_ping) >= 20000:
+                    client.ping()
+                    last_ping = now
+                if time.ticks_diff(now, last_sync) >= 30000:
+                    event("sync_request")
+                    last_sync = now
+        except (OSError, ValueError) as error:
+            print("Network retry:", error)
+            if client:
+                try:
+                    client.disconnect()
+                except OSError:
+                    pass
+            client = None
+            retry_at = time.ticks_add(time.ticks_ms(), backoff)
+            backoff = min(backoff*2, 30000)
+        time.sleep_ms(50)
+
+
+if __name__ == "__main__":
+    run()

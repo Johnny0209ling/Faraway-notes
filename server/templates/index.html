@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Faraway Notes · 远方来信</title><link rel="stylesheet" href="/static/style.css">
+<main><p>FARAWAY NOTES / 远方来信</p><h1>给远方留一句话。</h1>
+<p>文字经 MQTT 送到桌面的 OLED。第一版支持英文和可打印 ASCII。</p>
+<form id="form"><label>邀请码<input id="token" type="password" required autocomplete="off"></label>
+<label>昵称<input id="sender" maxlength="16" required value="Friend"></label>
+<label>留言<textarea id="content" maxlength="100" required placeholder="Hello!"></textarea></label>
+<button>发送留言</button></form><p role="status" id="status">等待你的来信</p>
+<h2>留言记录</h2><button id="refresh">刷新记录</button><ul id="history"></ul>
+<small>stored = 已保存；displayed = 设备报告已显示，不代表对方已阅读。</small></main>
+<script src="/static/app.js"></script></html>

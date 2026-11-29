@@ -1,0 +1,12 @@
+# 概要设计（M0–M2）
+
+浏览器 → Flask REST → SQLite 先持久化 → paho-mqtt → Broker → umqtt.simple → 消息队列 → SSD1306。
+设备完成全部分页写入后发送 displayed，Flask 幂等更新并记录一次事件，浏览器轮询状态。
+服务端 Store 每次操作使用独立 SQLite 连接，支持 MQTT 后台线程；写入限流在 BEGIN IMMEDIATE 事务中执行。
+设备显示调度与消息轮询每50ms进行，时间差采用 ticks_diff 兼容计数器回绕；每3秒更新一页，避免频繁全屏刷新。
+队列最多16条，去重缓存64条；每30秒 sync_request，服务端每次最多补发10条，重复指令不会重入当前显示。
+MQTT 发送与 displayed 业务状态独立；离线、发布失败保持 stored。上行 QoS0 的丢失通过重复下行再次确认恢复。
+配置不带老师凭证，无 DHT11/按钮等外设。SSL 参数必须按 MicroPython 版本配置并在实际板上验证。
+服务端单设备、共享邀请码是 M2 明确边界；devices 表、多设备 token_hash、last_seen、多用户权限属于后续增强，不伪造未实现字段。
+显示 I²C 异常停止程序且不回执，修复接线重启后继续补发；网络断线指数退避1–30秒。
+M3–M6 均 Not implemented，保留实施任务书作为后续验收依据。
