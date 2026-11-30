@@ -99,8 +99,8 @@ Wi-Fi、Broker 账号及邀请码使用本地配置，不将真实凭证写入�
 ### 5.1 Topic 与传输策略
 
 ```text
-sc104/<GROUP_ID>/faraway/<DEVICE_ID>/down
-sc104/<GROUP_ID>/faraway/<DEVICE_ID>/up
+iomt1/<GROUP_ID>/faraway/<DEVICE_ID>/down
+iomt1/<GROUP_ID>/faraway/<DEVICE_ID>/up
 ```
 
 `GROUP_ID` 和 `DEVICE_ID` 由配置指定，用于区分小组和设备。

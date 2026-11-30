@@ -22,4 +22,4 @@ class Settings:
 
     @property
     def base(self):
-        return f"sc104/{self.group}/faraway/{self.device}"
+        return f"iomt1/{self.group}/faraway/{self.device}"

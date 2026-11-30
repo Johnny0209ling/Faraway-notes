@@ -104,13 +104,13 @@ $env:ACCESS_TOKEN
 两端共用以下 Topic：
 
 ```text
-sc104/<GROUP_ID>/faraway/<DEVICE_ID>/down
-sc104/<GROUP_ID>/faraway/<DEVICE_ID>/up
+iomt1/<GROUP_ID>/faraway/<DEVICE_ID>/down
+iomt1/<GROUP_ID>/faraway/<DEVICE_ID>/up
 ```
 
 `down` 承载留言，`up` 承载设备状态、回执和同步请求。下行使用 QoS 1，上行使用 QoS 0，均不保留消息。完整报文见 [接口与 MQTT 协议](docs/api-and-mqtt.md)。
 
-MQTTX 连接同一个 Broker，订阅 `sc104/<GROUP_ID>/faraway/<DEVICE_ID>/#`。也可在项目根目录使用独立调试工具；各终端需分别设置相同的 MQTT 环境变量：
+MQTTX 连接同一个 Broker，订阅 `iomt1/<GROUP_ID>/faraway/<DEVICE_ID>/#`。也可在项目根目录使用独立调试工具；各终端需分别设置相同的 MQTT 环境变量：
 
 ```powershell
 # 终端一：订阅消息，运行约 60 秒
@@ -143,6 +143,8 @@ MQTTX 连接同一个 Broker，订阅 `sc104/<GROUP_ID>/faraway/<DEVICE_ID>/#`�
 
 自动化测试使用模拟 MQTT 传输及 OLED，覆盖接口校验、分页、去重、持久化和回执等逻辑，实体联调另行记录。
 
+逐项实测步骤、通过标准及结果栏见 [当前版本功能验收清单](docs/acceptance-checklist.md)。
+
 | 现象 | 排查方法 |
 |---|---|
 | 状态持续为 `stored` | 依次检查 Broker、两端小组/设备标识、下行 Topic、串口日志、OLED 和上行回执 |
@@ -152,10 +154,19 @@ MQTTX 连接同一个 Broker，订阅 `sc104/<GROUP_ID>/faraway/<DEVICE_ID>/#`�
 | 接口返回 401 | 检查网页邀请码与 `ACCESS_TOKEN` 是否一致 |
 | 接口返回 429 | 同一设备相邻两次留言需间隔至少 1 秒 |
 | 手机打不开网页 | 检查监听地址、电脑局域网 IP、网络及防火墙 |
+| MQTT 初始化提示不接受 `ssl_params` | 非 TLS 连接使用更新后的 `firmware/main.py`，该路径不传入 SSL 参数；启用 TLS 时仍需核对所安装客户端的接口及证书配置 |
 
 等待队列最多 16 条，去重缓存最多 64 条；每 30 秒请求同步，服务端每次最多补发 10 条。未进入队列的留言保留为 `stored`，后续同步继续尝试。缓存重启后丢失，当前不保证跨设备重启只显示一次。
 
 主程序采用短轮询，但网络连接和部分报文读取仍可能短暂阻塞：Wi-Fi 连接等待上限 15 秒，连接后的 MQTT socket 读取超时为 2 秒。显示写入异常时程序停止且不发送完成回执，修复后重启可继续补发。
+
+出现 Wi-Fi 连接错误时，先停止主程序，保持热点开启，使用实际串口运行独立诊断：
+
+```powershell
+.\.venv\Scripts\mpremote.exe connect COM3 soft-reset run tools/wifi_diagnostic.py
+```
+
+诊断脚本使用板上已上传的 `config.py`，重新启用 Wi-Fi 接口，输出固件信息、目标热点是否可见及连接状态；不输出密码。连接等待上限为 20 秒，期间持续观察连接结果，不因首次失败状态立即结束；不执行 MQTT 或 OLED 操作。热点名称需逐字匹配，包括直引号与弯引号的区别。成功出现 `Wi-Fi OK` 后，再运行主程序验证 MQTT。主程序会输出 Wi-Fi 和 MQTT 各阶段日志；Wi-Fi 失败后停用接口，下次重试时重新启用。
 
 ## 7. 项目结构与参考资料
 
@@ -165,6 +176,7 @@ MQTTX 连接同一个 Broker，订阅 `sc104/<GROUP_ID>/faraway/<DEVICE_ID>/#`�
 | `server/` | Flask 接口、配置、SQLite、MQTT、网页与静态资源 |
 | `tests/` | API、固件逻辑与 MQTT 服务测试 |
 | `tools/mqtt_probe.py` | 独立 MQTT 订阅与发布工具 |
+| `tools/wifi_diagnostic.py` | 板端 Wi-Fi 扫描、状态及连接诊断 |
 | `docs/architecture.md` | 当前版本模块设计 |
 | `docs/api-and-mqtt.md` | 当前 HTTP 与 MQTT 协议 |
 | `docs/test-report.md` | 测试记录与人工验收步骤 |

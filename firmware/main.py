@@ -10,12 +10,21 @@ from display_manager import Display
 from message_handler import parse
 
 
+def create_mqtt_client(ident):
+    options = {"port": config.MQTT_PORT, "user": config.MQTT_USER,
+               "password": config.MQTT_PASSWORD, "keepalive": 60}
+    # Plain MQTT must not depend on a library's optional TLS interface.
+    if config.MQTT_TLS:
+        options.update(ssl=True, ssl_params=config.MQTT_SSL_PARAMS)
+    return MQTTClient(ident, config.MQTT_HOST, **options)
+
+
 def run():
     oled = create_display(config)
     display = Display(oled, time.ticks_diff)
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
-    base = "sc104/%s/faraway/%s" % (config.GROUP_ID, config.DEVICE_ID)
+    base = "iomt1/%s/faraway/%s" % (config.GROUP_ID, config.DEVICE_ID)
     client = None
     pending_acks = []
     retry_at = time.ticks_ms()
@@ -47,6 +56,12 @@ def run():
         try:
             if client is None and time.ticks_diff(now, retry_at) >= 0:
                 if not wlan.isconnected():
+                    wlan.active(True)
+                    try:
+                        wlan.disconnect()
+                    except OSError:
+                        pass
+                    print("Wi-Fi connecting...")
                     wlan.connect(config.WIFI_SSID, config.WIFI_PASSWORD)
                     start = time.ticks_ms()
                     while not wlan.isconnected():
@@ -54,15 +69,16 @@ def run():
                             raise OSError("Wi-Fi timeout")
                         display.tick(time.ticks_ms(), lambda mid: pending_acks.append(mid))
                         time.sleep_ms(50)
+                    print("Wi-Fi connected:", wlan.ifconfig()[0])
+                print("MQTT connecting...")
                 ident = b"fn-device-" + ubinascii.hexlify(machine.unique_id())
-                candidate = MQTTClient(ident, config.MQTT_HOST, port=config.MQTT_PORT,
-                    user=config.MQTT_USER, password=config.MQTT_PASSWORD, keepalive=60,
-                    ssl=config.MQTT_TLS, ssl_params=config.MQTT_SSL_PARAMS)
+                candidate = create_mqtt_client(ident)
                 candidate.set_callback(received)
                 candidate.connect()
                 candidate.sock.settimeout(2)
                 candidate.subscribe((base + "/down").encode(), qos=1)
                 client = candidate
+                print("MQTT connected; subscribed:", base + "/down")
                 event("online")
                 event("sync_request")
                 last_ping = last_sync = now
@@ -88,6 +104,11 @@ def run():
                 except OSError:
                     pass
             client = None
+            if not wlan.isconnected():
+                try:
+                    wlan.active(False)
+                except OSError:
+                    pass
             retry_at = time.ticks_add(time.ticks_ms(), backoff)
             backoff = min(backoff*2, 30000)
         time.sleep_ms(50)

@@ -13,7 +13,7 @@ M2：pytest -q：22 passed（最终复测）；compileall firmware server tools 
 
 测试依赖：Flask 3.1.2、paho-mqtt 2.1.0、pytest 8.3.5。
 
-## 未验证项目
+## 早期测试的未验证项目
 本机未找到 mosquitto 可执行文件；本轮未连接真实 Broker、未上传实体板、未测试真实串口与 SSD1306。
 硬件待实测：供电、引脚、分辨率、地址、固件、Wi-Fi、驱动、TLS均待实物核实。
 
@@ -34,3 +34,12 @@ M2：pytest -q：22 passed（最终复测）；compileall firmware server tools 
 ## 2026-11-30 复测
 
 在项目根目录运行 `.\.venv\Scripts\python.exe -m pytest -q`，结果为 **22 passed**。本次仅调整项目文档，未修改业务代码；真实 Broker 与硬件的待验证状态保持不变。
+
+## 2026-11-30 后续板端联调与兼容修复
+
+- 板端日志显示 MicroPython v1.24.1，Generic ESP32S3；I²C 扫描到 `0x3c`。实际屏幕分辨率仍以模块规格及现场效果确认。
+- 现场 Wi-Fi 扫描发现热点名称使用弯引号，修正本地配置后可扫描到目标热点。诊断脚本改为保留完整 20 秒连接窗口，避免首次状态即结束；主程序补充 Wi-Fi 重试时的接口恢复及阶段日志。
+- 板上 MQTT 客户端拒绝 `ssl_params` 参数；非 TLS 路径改为仅传基础连接参数。用户随后反馈已可运行，网页完整链路及各类异常恢复结果待逐项记录。
+- 新增相关回归用例后，最近一次软件测试结果为 **27 passed**。TLS 的实际兼容性与证书配置尚未验证。
+
+现场验收操作与结果栏见 [当前版本功能验收清单](acceptance-checklist.md)。各项以实际执行与记录为准，不将用户的单次可用反馈等同于全部功能验收通过。

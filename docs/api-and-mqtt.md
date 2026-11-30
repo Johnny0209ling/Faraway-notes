@@ -2,7 +2,7 @@
 
 ## MQTT Topic 与传输策略
 
-Topic：sc104/<GROUP_ID>/faraway/<DEVICE_ID>/down 和 /up。两端 client ID 独立，服务端随机后缀，板端硬件 unique_id。
+Topic：iomt1/<GROUP_ID>/faraway/<DEVICE_ID>/down 和 /up。两端 client ID 独立，服务端随机后缀，板端硬件 unique_id。
 命令 QoS1，retain=false；上行 QoS0，定期同步恢复业务回执。不把 Broker PUBACK 当作 displayed。
 
 ## HTTP API
