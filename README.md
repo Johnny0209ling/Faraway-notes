@@ -17,6 +17,8 @@
 
 详细设计见 [概要设计与实施计划](IMPLEMENTATION_PLAN.md)，验证范围见 [测试记录](docs/test-report.md)。
 
+组员联调操作见 [同一热点访问留言网页 SOP](docs/hotspot-web-sop.md)，包含服务启动、邀请码查看、局域网网址分享及访问故障排查。
+
 ## 2. 运行环境与硬件接线
 
 - 服务端：Python、Flask、paho-mqtt、SQLite；以下命令以 Windows PowerShell 为例。
