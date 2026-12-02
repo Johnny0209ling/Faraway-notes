@@ -22,4 +22,14 @@ GET /api/messages/<id>：有鉴权的单条状态，未知ID返回404。
 上行：{event:"displayed",message_id,device_id}；重连/定期 {event:"sync_request",device_id}。
 M2 板端尚未校时，回执不携带 at；服务端使用接收时刻作为 displayed_at。
 收到其他设备ID、其他Topic、非法JSON都不会更新状态。邀请令牌保护HTTP API；MQTT必须通过Broker账号/ACL保护。
-天气、爱心、像素画、设备配置和定时留言接口尚未实现，规划见 [概要设计与实施计划](../IMPLEMENTATION_PLAN.md)。
+像素画和设备配置接口尚未实现，规划见 [概要设计与实施计划](../IMPLEMENTATION_PLAN.md)。
+
+## 天气、时光胶囊与远程爱心
+
+以下接口同样需要邀请码请求头，限流与错误格式与留言相同。
+
+GET /api/device/weather：返回服务端缓存的 Open-Meteo 天气 `{city,temperature,humidity,weather_code,summary,updated_at,stale}`，供设备空闲画面使用。缓存默认 1200 秒；上游失败时返回旧缓存并 `stale:true`；从未取得数据时返回 503 `WEATHER_UNAVAILABLE`。城市与坐标由 `WEATHER_CITY`、`WEATHER_LAT`、`WEATHER_LON` 配置，默认上海。
+
+POST /api/capsules，JSON {"sender":"Friend","content":"Open me","deliver_at":"2026-12-25T08:00:00+08:00"}。`deliver_at` 必须为带时区的 ISO 8601，范围为 1 分钟后至 365 天内，内容规则同留言。返回201 {message_id,status:"stored",scheduled_at}，`scheduled_at` 为 UTC。创建时不发布，到期后由设备 sync_request 下发，送达延迟最多约 30 秒。未到期时历史与单条查询返回 `sealed:true`，`payload_json` 仅含 sender；到期后 `sealed:false`。
+
+POST /api/heart，JSON {"sender":"Friend"}，可选 `style`，目前仅支持 `pulse`。返回同 POST /api/messages。下行报文 `type:"heart"`，`payload:{sender,style}`；设备动画结束后同样上报 displayed。

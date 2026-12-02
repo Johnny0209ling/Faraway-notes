@@ -43,3 +43,15 @@ M2：pytest -q：22 passed（最终复测）；compileall firmware server tools 
 - 新增相关回归用例后，最近一次软件测试结果为 **27 passed**。TLS 的实际兼容性与证书配置尚未验证。
 
 现场验收操作与结果栏见 [当前版本功能验收清单](acceptance-checklist.md)。各项以实际执行与记录为准，不将用户的单次可用反馈等同于全部功能验收通过。
+
+## 2026-12-02 天气、时光胶囊与远程爱心（软件测试）
+
+在项目根目录运行 `.\.venv\Scripts\python.exe -m pytest -q`，结果为 **82 passed**；`compileall firmware server tools` 通过。
+
+- F06 天气（`tests/test_weather.py`）：缓存 20 分钟内不重复请求、到期刷新；上游失败返回过期缓存并标记 `stale`，60 秒内不重试；无缓存返回 503；鉴权；上游异常数据与非法配置；设备端 4 行文本均不超过 16 字符；32/64 高度的空闲天气画面；天气不打断正在显示的留言。
+- F09 时光胶囊（`tests/test_capsule.py`）：创建时不发布，到期后由 `sync_request` 下发；未到期正文在接口中隐藏；提前回执不改变状态；服务重启后仍可下发；北京时间转换为 UTC；送达时间范围与格式、内容校验、限流、鉴权；旧数据库自动增加 `scheduled_at` 列。
+- F07 远程爱心（`tests/test_heart.py`）：网页接口到模拟设备回执的完整闭环；离线补发；非法昵称和样式；限流、鉴权；32/64 高度动画无越界并在两种尺寸间切换；与文字留言共用队列及去重；显示写入失败不回执。
+
+本机人工验证：启动服务后 `GET /api/device/weather` 返回上海实时天气（Open-Meteo）；网页创建时光胶囊，未到期显示送达时间且不显示正文，到期后显示正文；网页发送爱心后记录类型为 `heart`。均未连接 Broker 和设备，状态保持 `stored`。
+
+**待实体验证**：设备 HTTP 获取天气（需在 `config.py` 设置 `SERVER_URL`、`ACCESS_TOKEN`，服务端 `HTTP_HOST=0.0.0.0`）、OLED 天气画面与爱心动画效果、胶囊到期后经真实 Broker 送达。爱心动画时长 6 秒为暂定值。

@@ -11,4 +11,4 @@ MQTT 发送与 displayed 业务状态独立；离线、发布失败保持 stored
 配置使用本项目的网络与设备标识，无需 DHT11、按钮等外设。SSL 参数需按 MicroPython 版本配置并在实际板上验证。
 服务端当前采用单设备、共享邀请码；devices 表、多设备 token_hash、last_seen、多用户权限属于后续增强。
 显示 I²C 异常停止程序且不回执，修复接线重启后继续补发；网络断线指数退避1–30秒。
-M3–M5 的时钟、天气、互动图案、中文及定时留言尚未实现。M6 已有使用、设计及测试文档，实测材料、PPT 与演示脚本待补充。阶段规划见 [概要设计与实施计划](../IMPLEMENTATION_PLAN.md)。
+已增加：WeatherService 缓存 Open-Meteo 天气，设备空闲时经 HTTP 获取并显示（weather_client.py）；时光胶囊以 scheduled_at 控制补发时机；heart 类型与文字留言共用解析、队列、去重与回执，Display 按类型绘制文字分页或爱心动画。时钟、像素画、中文、双城信息尚未实现。M6 已有使用、设计及测试文档，实测材料、PPT 与演示脚本待补充。阶段规划见 [概要设计与实施计划](../IMPLEMENTATION_PLAN.md)。
