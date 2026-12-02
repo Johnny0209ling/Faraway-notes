@@ -6,6 +6,24 @@ class Display:
         self.queue = []
         self.seen = []
         self.page = -1
+        self.weather = None
+
+    def show_weather(self, lines):
+        """Remember weather lines for the idle screen; redraw now if nothing is showing."""
+        self.weather = lines
+        if self.active is None and not self.queue:
+            self.idle()
+
+    def idle(self):
+        self.oled.fill(0)
+        if self.weather:
+            rows = self.oled.height // 8
+            for row, line in enumerate(self.weather[:rows]):
+                self.oled.text(line, 0, row*8)
+        else:
+            self.oled.text("FARAWAY NOTES", 0, 0)
+            self.oled.text("Waiting...", 0, 16)
+        self.oled.show()
 
     def enqueue(self, message):
         mid = message["message_id"]
@@ -44,7 +62,4 @@ class Display:
             self.seen = self.seen[-64:]
             self.active = None
             ack(mid)
-            self.oled.fill(0)
-            self.oled.text("FARAWAY NOTES", 0, 0)
-            self.oled.text("Waiting...", 0, 16)
-            self.oled.show()
+            self.idle()

@@ -8,16 +8,18 @@ from firmware.message_handler import parse
 from server.config import Settings
 from server.db import Store, utcnow
 from server.mqtt_service import MQTTService
+from server.weather import WeatherService
 import json
 
 
-def create_app(settings=None, transport_factory=MQTTService, start_mqtt=True):
+def create_app(settings=None, transport_factory=MQTTService, start_mqtt=True, weather=None):
     s = settings or Settings()
     if len(s.token) < 16:
         raise ValueError("Set ACCESS_TOKEN to a random string of at least 16 characters")
     app = Flask(__name__)
     app.config['MAX_CONTENT_LENGTH'] = 4096
     store = Store(s.database, s.device)
+    weather = weather or WeatherService(s)
     last_sync = [float('-inf')]
 
     def on_event(data):
@@ -100,6 +102,12 @@ def create_app(settings=None, transport_factory=MQTTService, start_mqtt=True):
     def status(mid):
         row = store.get(mid)
         return jsonify(row) if row else error('NOT_FOUND', 'Message not found', 404)
+
+    @app.get('/api/device/weather')
+    def device_weather():
+        # Cached on the server so the board never calls the external weather API.
+        data = weather.get()
+        return jsonify(data) if data else error('WEATHER_UNAVAILABLE', 'Weather not available yet', 503)
 
     return app
 

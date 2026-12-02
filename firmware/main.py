@@ -8,6 +8,24 @@ import config
 from self_test import create_display
 from display_manager import Display
 from message_handler import parse
+import weather_client
+
+WEATHER_EVERY_MS = 20 * 60 * 1000  # Same period as the server cache
+WEATHER_RETRY_MS = 60 * 1000
+
+
+def refresh_weather(display):
+    """Fetch weather for the idle screen. Weather is optional, so errors never stop the loop."""
+    url = getattr(config, "SERVER_URL", "")
+    if not url:
+        return True
+    try:
+        display.show_weather(weather_client.fetch(url, getattr(config, "ACCESS_TOKEN", "")))
+        print("Weather updated")
+        return True
+    except Exception as error:
+        print("Weather failed:", error)
+        return False
 
 
 def create_mqtt_client(ident):
@@ -30,6 +48,7 @@ def run():
     retry_at = time.ticks_ms()
     last_ping = retry_at
     last_sync = retry_at
+    weather_at = retry_at
     backoff = 1000
 
     def event(name, mid=None):
@@ -96,6 +115,12 @@ def run():
                 if time.ticks_diff(now, last_sync) >= 30000:
                     event("sync_request")
                     last_sync = now
+                # HTTP can block up to 5 s, so only fetch while no message is on screen.
+                if (display.active is None and not display.queue
+                        and time.ticks_diff(now, weather_at) >= 0):
+                    ok = refresh_weather(display)
+                    weather_at = time.ticks_add(time.ticks_ms(),
+                                                WEATHER_EVERY_MS if ok else WEATHER_RETRY_MS)
         except (OSError, ValueError) as error:
             print("Network retry:", error)
             if client:
