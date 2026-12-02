@@ -1,10 +1,10 @@
 # 同一热点访问留言网页 SOP
 
 适用项目：Faraway Notes（远方来信）  
-整理日期：2026-11-30  
+更新日期：2026-12-03
 适用场景：一台 Windows 电脑运行网页服务，其他组员连接同一热点，通过手机或电脑浏览器发送留言。
 
-本文整理本次启动服务、查看邀请码及局域网访问的操作。跨设备访问是否成功、OLED 是否收到留言，仍需按文末清单现场确认。
+本文整理当前交付版本的设备上传、网站启动、天气配置与同热点操作。本轮已获操作者完成确认；复现时仍按步骤检查当前串口、IP 和邀请码。暂不增加功能。
 
 ## 1. 分工与准备
 
@@ -18,10 +18,11 @@
 
 ## 2. 首次安装依赖
 
-在服务端电脑的 PowerShell 中进入项目根目录。以下是本次电脑的路径，其他电脑按实际项目位置修改：
+在服务端电脑的 PowerShell 中进入项目根目录。以下路径是占位示例，请换成实际项目位置：
 
 ```powershell
-cd D:\IoMT\Faraway-notes
+# 换成你自己的项目根目录
+cd "C:\path\to\Faraway-notes"
 ```
 
 如果尚未创建虚拟环境或安装依赖，执行：
@@ -78,9 +79,9 @@ $env:ACCESS_TOKEN
 .\.venv\Scripts\python.exe -m server.app
 ```
 
-这样会沿用当前终端中的邀请码和其他配置。新开的终端通常拿不到原终端临时设置的环境变量；如果原窗口已关闭，需要重新执行第 3 节，并把当前有效的邀请码重新发给组员。
+这样会沿用当前终端中的邀请码和其他配置。新开的终端通常拿不到原终端临时设置的环境变量；如果原窗口已关闭，需重新设置环境变量，并将 ACCESS_TOKEN 设置为板端已配置的值；若更换新值，先同步板端，再通知组员。
 
-重新运行生成随机邀请码的赋值命令会改变变量；使用新邀请码重启服务后，旧邀请码失效。不要把真实邀请码提交到 Git。
+重新生成邀请码后，必须同步修改板端 `config.py` 的 `ACCESS_TOKEN` 并上传，否则天气接口返回401。网页与板端共用同一个服务端邀请码。已有板端配置时，启动前在当前终端用 `$env:ACCESS_TOKEN = Read-Host "输入与板端相同的邀请码"` 设置原值，不要重新生成。不要把真实邀请码提交到 Git。
 
 ## 5. 获取电脑 IP，分享正确的网址
 
@@ -154,9 +155,9 @@ $env:PORT = '5000'
 
 随后按第 5 节查 IP，将新网址发给组员。此操作沿用原终端的邀请码，无需重新生成。
 
-## 9. 现场完成确认
+## 9. 复现检查清单
 
-以下项目由现场操作者逐项确认；本文不代表这些项目已全部实测通过。
+本轮整体完成状态见测试报告；以下复现清单保留空框，供换电脑/换网络后的复测使用。
 
 - [ ] 服务端启动无报错，5000 端口监听 `0.0.0.0`。
 - [ ] 已复制当前邀请码，并告知组员。
@@ -167,3 +168,33 @@ $env:PORT = '5000'
 - [ ] 如验证完整链路，OLED 实际显示留言，网页随后显示 `displayed`。
 
 其余安装、硬件接线及固件上传步骤见 [项目 README](../README.md)。
+
+
+## 10. 更新设备与天气配置
+
+保留本地 config.py，不用新版模板直接覆盖。修改 WIFI_SSID/WIFI_PASSWORD 为当前热点；SERVER_URL 填电脑当前的局域网地址（如 http://192.168.1.10:5000），ACCESS_TOKEN 与服务端一致。热点更换后重新查电脑 IP；示例 IP 不是固定地址，也不是 ESP32 自己的 IP。真实 Wi-Fi 密码和邀请码不写进本文。
+
+使用两个终端：一个运行板端日志，一个运行 Flask。两者均从项目根目录操作。板端串口通过下方命令确认，COM8 仅为本轮现场端口，其他电脑按实际替换：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install mpremote
+.\.venv\Scripts\python.exe -m mpremote connect list
+# 先在原开发板终端 Ctrl+C，释放串口；网站终端保持运行。
+.\.venv\Scripts\python.exe -m mpremote connect COM8 fs cp .\firmware\config.py .\firmware\main.py .\firmware\self_test.py .\firmware\message_handler.py .\firmware\display_manager.py .\firmware\weather_client.py :
+.\.venv\Scripts\python.exe -m mpremote connect COM8 soft-reset run .\firmware\main.py
+```
+
+`run main.py` 不会自动上传依赖，更新版本时必须上传上列配套脚本。若缺少 requests，用 mpremote 的 mip install requests 安装到板端；已有 ssd1306 和 umqtt.simple 无需为本次修复重刷固件。
+
+服务端默认上海天气，配置 WEATHER_CITY/WEATHER_LAT/WEATHER_LON 可改城市；缓存默认1200秒。启动后应看到 MQTT connected 和 Weather updated，天气失败时检查电脑网址、邀请码、防火墙和电脑上游网络。
+
+## 11. 当前功能操作与已解决问题
+
+- 普通留言：送达时间留空，英文昵称/正文，发送后由 stored 更新为 displayed，正文至少展示12秒。
+- 爱心：英文昵称，点击发送爱心，动画约6秒并回执；允许正文留空。
+- 时光胶囊：填写英文留言，选择北京时间至少2分钟后；到期前封存，到期后经约30秒周期同步送达。网络重试与队列积压会延迟展示。可点击刷新记录查看状态。
+- 互动展示结束后，已获取天气时恢复天气页。
+- Expected text envelope：旧版解析器，上传完整配套脚本并软重启。
+- SSD1306_I2C 缺少 fill_rect：使用本版 display_manager.py，已兼容仅提供 pixel 的旧驱动。
+
+当前范围已冻结。NTP、像素画、中文、双城信息不作为本轮功能演示。

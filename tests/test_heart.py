@@ -95,3 +95,42 @@ def test_no_heart_receipt_on_failed_show():
     with pytest.raises(OSError):
         display.tick(0, acks.append)
     assert not acks
+
+
+class LegacyOLED:
+    """Teaching driver exposes pixel(), but not fill_rect()."""
+    def __init__(self, height):
+        self.height = height
+        self.pixels = set()
+        self.frames = []
+    def fill(self, color):
+        self.pixels.clear()
+    def text(self, text, x, y):
+        pass
+    def pixel(self, x, y, color):
+        assert 0 <= x < 128 and 0 <= y < self.height
+        assert color == 1
+        self.pixels.add((x, y))
+    def show(self):
+        self.frames.append(set(self.pixels))
+
+
+@pytest.mark.parametrize('height', [32, 64])
+def test_legacy_driver_heart_pixels_and_receipt(height):
+    from firmware.display_manager import HEART
+    oled = LegacyOLED(height)
+    display, acks = Display(oled), []
+    display.enqueue(heart())
+    for now in range(0, HEART_FRAMES*HEART_STEP+1, 50):
+        display.tick(now, acks.append)
+    for index, actual in enumerate(oled.frames[:HEART_FRAMES]):
+        big = min(6, (height-8)//7)
+        scale = big if index % 2 else big-1
+        x0, y0 = (128-8*scale)//2, 8+(height-8-7*scale)//2
+        expected = {(x0+col*scale+dx, y0+row*scale+dy)
+                    for row, bits in enumerate(HEART) for col in range(8)
+                    if bits & (0x80 >> col)
+                    for dx in range(scale) for dy in range(scale)}
+        assert actual == expected
+    assert acks == ['h1']
+    assert not oled.frames[-1]

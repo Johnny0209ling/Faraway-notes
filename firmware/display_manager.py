@@ -56,6 +56,16 @@ class Display:
             self.pages = [lines[i:i+rows] for i in range(0, len(lines), rows)]
             self.step, self.duration = 3000, max(12000, len(self.pages)*3000)
 
+    def fill_rect(self, x, y, width, height, color):
+        # Older teaching SSD1306 drivers expose pixel(), not fill_rect().
+        native = getattr(self.oled, "fill_rect", None)
+        if native is not None:
+            native(x, y, width, height, color)
+        else:
+            for py in range(y, y + height):
+                for px in range(x, x + width):
+                    self.oled.pixel(px, py, color)
+
     def heart(self, large):
         # Largest scale that fits below the sender line: 3 on 128x32, 6 on 128x64.
         big = min(6, (self.oled.height-8) // 7)
@@ -65,7 +75,7 @@ class Display:
         for row, bits in enumerate(HEART):
             for col in range(8):
                 if bits & (0x80 >> col):
-                    self.oled.fill_rect(x0+col*scale, y0+row*scale, scale, scale, 1)
+                    self.fill_rect(x0+col*scale, y0+row*scale, scale, scale, 1)
 
     def tick(self, now, ack):
         if self.active is None and self.queue:
