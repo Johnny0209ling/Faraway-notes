@@ -17,6 +17,8 @@ class OLED:
         pass
     def text(self, text, x, y):
         assert len(text) <= 16 and 0 <= y <= self.height-8
+    def fill_rect(self, x, y, w, h, color):
+        assert 0 <= x and x+w <= 128 and 0 <= y and y+h <= self.height
     def show(self):
         self.shows += 1
 

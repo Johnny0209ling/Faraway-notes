@@ -5,8 +5,8 @@ def parse(raw):
     if len(raw) > 1024:
         raise ValueError("Packet too large")
     data = json.loads(raw)
-    if not isinstance(data, dict) or data.get("type") != "text":
-        raise ValueError("Expected text envelope")
+    if not isinstance(data, dict) or data.get("type") not in ("text", "heart"):
+        raise ValueError("Expected text or heart envelope")
     mid = data.get("message_id")
     if not isinstance(mid, str) or not 1 <= len(mid) <= 80:
         raise ValueError("Invalid message ID")
@@ -15,7 +15,14 @@ def parse(raw):
     p = data.get("payload")
     if not isinstance(p, dict):
         raise ValueError("Invalid payload")
-    for key, limit in (("sender", 16), ("content", 100)):
+    if data["type"] == "heart":
+        # Only the "pulse" animation exists so far.
+        if p.get("style") != "pulse":
+            raise ValueError("Unsupported heart style")
+        fields = (("sender", 16),)
+    else:
+        fields = (("sender", 16), ("content", 100))
+    for key, limit in fields:
         value = p.get(key)
         if not isinstance(value, str) or not 1 <= len(value) <= limit:
             raise ValueError("Invalid " + key)

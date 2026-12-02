@@ -55,18 +55,24 @@ def create_app(settings=None, transport_factory=MQTTService, start_mqtt=True, we
             if not hmac.compare_digest(supplied.encode('utf-8'), ('Bearer '+s.token).encode('utf-8')):
                 return error('UNAUTHORIZED', 'Invalid invitation token', 401)
 
-    def build(data):
-        """Validate a sender/content request body and return (envelope, error_response)."""
+    def build(data, kind='text'):
+        """Validate a request body and return (envelope, error_response)."""
         if not isinstance(data, dict):
             return None, error('INVALID_MESSAGE', 'Expected JSON object', 400)
         if data.get('device_id', s.device) != s.device:
             return None, error('INVALID_DEVICE', 'Unknown device', 400)
-        envelope = {"message_id":uuid.uuid4().hex, "type":"text", "created_at":utcnow(),
-                    "payload":{"sender":data.get('sender'), "content":data.get('content')}}
+        if kind == 'heart':
+            payload = {"sender":data.get('sender'), "style":data.get('style', 'pulse')}
+            hint = 'Use printable ASCII sender 1-16 characters; style must be pulse'
+        else:
+            payload = {"sender":data.get('sender'), "content":data.get('content')}
+            hint = 'Use printable ASCII; sender 1-16, content 1-100 characters'
+        envelope = {"message_id":uuid.uuid4().hex, "type":kind, "created_at":utcnow(), "payload":payload}
         try:
+            # The board's own parser is the single source of truth for valid packets.
             parse(json.dumps(envelope))
         except (ValueError, TypeError):
-            return None, error('INVALID_MESSAGE', 'Use printable ASCII; sender 1-16, content 1-100 characters', 400)
+            return None, error('INVALID_MESSAGE', hint, 400)
         return envelope, None
 
     def insert(envelope, scheduled_at=None):
@@ -78,7 +84,7 @@ def create_app(settings=None, transport_factory=MQTTService, start_mqtt=True, we
             if last and (datetime.now(timezone.utc)-datetime.fromisoformat(last[0].replace('Z','+00:00'))).total_seconds() < 1:
                 return False
             db.execute('INSERT INTO messages(message_id,device_id,message_type,sender,payload_json,created_at,scheduled_at) VALUES(?,?,?,?,?,?,?)',
-                       (envelope['message_id'],s.device,'text',envelope['payload']['sender'],json.dumps(envelope['payload']),
+                       (envelope['message_id'],s.device,envelope['type'],envelope['payload']['sender'],json.dumps(envelope['payload']),
                         envelope['created_at'],scheduled_at))
         return True
 
@@ -95,8 +101,15 @@ def create_app(settings=None, transport_factory=MQTTService, start_mqtt=True, we
 
     @app.post('/api/messages')
     def send():
+        return deliver('text')
+
+    @app.post('/api/heart')
+    def heart():
+        return deliver('heart')
+
+    def deliver(kind):
         data = request.get_json(silent=True)
-        envelope, problem = build(data)
+        envelope, problem = build(data, kind)
         if problem:
             return problem
         if not insert(envelope):

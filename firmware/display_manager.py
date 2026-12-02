@@ -1,3 +1,9 @@
+# 8x7 heart bitmap, one byte per row, most significant bit on the left.
+HEART = (0x66, 0xFF, 0xFF, 0xFF, 0x7E, 0x3C, 0x18)
+HEART_FRAMES = 12  # Alternate small and large hearts ("pulse")
+HEART_STEP = 500   # ms per frame, 6 seconds in total
+
+
 class Display:
     def __init__(self, oled, diff=lambda a, b: a-b):
         self.oled = oled
@@ -36,27 +42,49 @@ class Display:
         self.queue.append(message)
         return "queued"
 
-    def tick(self, now, ack):
-        if self.active is None and self.queue:
-            self.active = self.queue.pop(0)
-            text = self.active["payload"]["content"]
+    def start(self, message, now):
+        self.active = message
+        self.started = now
+        self.page = -1
+        if message.get("type") == "heart":
+            self.pages = [i % 2 for i in range(HEART_FRAMES)]
+            self.step, self.duration = HEART_STEP, HEART_FRAMES*HEART_STEP
+        else:
+            text = message["payload"]["content"]
             lines = [text[i:i+16] for i in range(0, len(text), 16)]
             rows = self.oled.height // 8 - 1
             self.pages = [lines[i:i+rows] for i in range(0, len(lines), rows)]
-            self.started = now
-            self.page = -1
+            self.step, self.duration = 3000, max(12000, len(self.pages)*3000)
+
+    def heart(self, large):
+        # Largest scale that fits below the sender line: 3 on 128x32, 6 on 128x64.
+        big = min(6, (self.oled.height-8) // 7)
+        scale = big if large else big-1
+        x0 = (128 - 8*scale) // 2
+        y0 = 8 + (self.oled.height - 8 - 7*scale) // 2
+        for row, bits in enumerate(HEART):
+            for col in range(8):
+                if bits & (0x80 >> col):
+                    self.oled.fill_rect(x0+col*scale, y0+row*scale, scale, scale, 1)
+
+    def tick(self, now, ack):
+        if self.active is None and self.queue:
+            self.start(self.queue.pop(0), now)
         if self.active is None:
             return
         elapsed = self.diff(now, self.started)
-        page = min(elapsed // 3000, len(self.pages)-1)
+        page = min(elapsed // self.step, len(self.pages)-1)
         if page != self.page:
             self.oled.fill(0)
             self.oled.text(self.active["payload"]["sender"], 0, 0)
-            for row, line in enumerate(self.pages[page]):
-                self.oled.text(line, 0, (row+1)*8)
+            if self.active.get("type") == "heart":
+                self.heart(self.pages[page])
+            else:
+                for row, line in enumerate(self.pages[page]):
+                    self.oled.text(line, 0, (row+1)*8)
             self.oled.show()  # Never acknowledge before successful hardware write
             self.page = page
-        if elapsed >= max(12000, len(self.pages)*3000):
+        if elapsed >= self.duration:
             mid = self.active["message_id"]
             self.seen.append(mid)
             self.seen = self.seen[-64:]
