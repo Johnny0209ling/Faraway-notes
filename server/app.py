@@ -6,7 +6,8 @@ from flask import Flask, jsonify, request, render_template
 from werkzeug.exceptions import HTTPException
 from firmware.message_handler import parse
 from server.config import Settings
-from server.db import Store, utcnow
+from datetime import datetime, timedelta, timezone
+from server.db import Store, utcnow, schedule_time
 from server.mqtt_service import MQTTService
 from server.weather import WeatherService
 import json
@@ -54,6 +55,40 @@ def create_app(settings=None, transport_factory=MQTTService, start_mqtt=True, we
             if not hmac.compare_digest(supplied.encode('utf-8'), ('Bearer '+s.token).encode('utf-8')):
                 return error('UNAUTHORIZED', 'Invalid invitation token', 401)
 
+    def build(data):
+        """Validate a sender/content request body and return (envelope, error_response)."""
+        if not isinstance(data, dict):
+            return None, error('INVALID_MESSAGE', 'Expected JSON object', 400)
+        if data.get('device_id', s.device) != s.device:
+            return None, error('INVALID_DEVICE', 'Unknown device', 400)
+        envelope = {"message_id":uuid.uuid4().hex, "type":"text", "created_at":utcnow(),
+                    "payload":{"sender":data.get('sender'), "content":data.get('content')}}
+        try:
+            parse(json.dumps(envelope))
+        except (ValueError, TypeError):
+            return None, error('INVALID_MESSAGE', 'Use printable ASCII; sender 1-16, content 1-100 characters', 400)
+        return envelope, None
+
+    def insert(envelope, scheduled_at=None):
+        """Store a message; return False when rate limited."""
+        # Durable per-device rate limit, including across service restarts.
+        with store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            last = db.execute('SELECT created_at FROM messages WHERE device_id=? ORDER BY created_at DESC LIMIT 1', (s.device,)).fetchone()
+            if last and (datetime.now(timezone.utc)-datetime.fromisoformat(last[0].replace('Z','+00:00'))).total_seconds() < 1:
+                return False
+            db.execute('INSERT INTO messages(message_id,device_id,message_type,sender,payload_json,created_at,scheduled_at) VALUES(?,?,?,?,?,?,?)',
+                       (envelope['message_id'],s.device,'text',envelope['payload']['sender'],json.dumps(envelope['payload']),
+                        envelope['created_at'],scheduled_at))
+        return True
+
+    def public(row):
+        # Keep a capsule's content sealed until it is due, also in the API response.
+        if row['scheduled_at'] and row['scheduled_at'] > schedule_time():
+            payload = json.loads(row['payload_json'])
+            return dict(row, payload_json=json.dumps({"sender": payload["sender"]}), sealed=True)
+        return dict(row, sealed=False)
+
     @app.get('/')
     def index():
         return render_template('index.html')
@@ -61,26 +96,11 @@ def create_app(settings=None, transport_factory=MQTTService, start_mqtt=True, we
     @app.post('/api/messages')
     def send():
         data = request.get_json(silent=True)
-        if not isinstance(data, dict):
-            return error('INVALID_MESSAGE', 'Expected JSON object', 400)
-        if data.get('device_id', s.device) != s.device:
-            return error('INVALID_DEVICE', 'Unknown device', 400)
-        envelope = {"message_id":uuid.uuid4().hex, "type":"text", "created_at":utcnow(),
-                    "payload":{"sender":data.get('sender'), "content":data.get('content')}}
-        try:
-            parse(json.dumps(envelope))
-        except (ValueError, TypeError):
-            return error('INVALID_MESSAGE', 'Use printable ASCII; sender 1-16, content 1-100 characters', 400)
-        # Durable per-device rate limit, including across service restarts.
-        with store.connect() as db:
-            db.execute('BEGIN IMMEDIATE')
-            last = db.execute('SELECT created_at FROM messages WHERE device_id=? ORDER BY created_at DESC LIMIT 1', (s.device,)).fetchone()
-            if last:
-                from datetime import datetime, timezone
-                if (datetime.now(timezone.utc)-datetime.fromisoformat(last[0].replace('Z','+00:00'))).total_seconds() < 1:
-                    return error('RATE_LIMITED', 'Please wait one second', 429)
-            db.execute('INSERT INTO messages(message_id,device_id,message_type,sender,payload_json,created_at) VALUES(?,?,?,?,?,?)',
-                       (envelope['message_id'],s.device,'text',data['sender'],json.dumps(envelope['payload']),envelope['created_at']))
+        envelope, problem = build(data)
+        if problem:
+            return problem
+        if not insert(envelope):
+            return error('RATE_LIMITED', 'Please wait one second', 429)
         try:
             queued = transport.publish(envelope)
         except (OSError, RuntimeError):
@@ -96,12 +116,36 @@ def create_app(settings=None, transport_factory=MQTTService, start_mqtt=True, we
                 raise ValueError()
         except ValueError:
             return error('INVALID_PAGINATION', 'limit 1-50; offset >= 0', 400)
-        return jsonify(messages=store.list(limit, offset))
+        return jsonify(messages=[public(row) for row in store.list(limit, offset)])
 
     @app.get('/api/messages/<mid>')
     def status(mid):
         row = store.get(mid)
-        return jsonify(row) if row else error('NOT_FOUND', 'Message not found', 404)
+        return jsonify(public(row)) if row else error('NOT_FOUND', 'Message not found', 404)
+
+    @app.post('/api/capsules')
+    def capsule():
+        data = request.get_json(silent=True)
+        envelope, problem = build(data)
+        if problem:
+            return problem
+        try:
+            # The time must carry an explicit offset, e.g. 2026-12-25T08:00:00+08:00.
+            when = datetime.fromisoformat(data.get('deliver_at'))
+            if when.tzinfo is None:
+                raise ValueError()
+            when = when.astimezone(timezone.utc)
+        except (TypeError, ValueError):
+            return error('INVALID_CAPSULE', 'deliver_at must be ISO 8601 with a timezone offset', 400)
+        now = datetime.now(timezone.utc)
+        if not now + timedelta(minutes=1) <= when <= now + timedelta(days=365):
+            return error('INVALID_CAPSULE', 'Delivery time must be 1 minute to 1 year from now', 400)
+        scheduled_at = schedule_time(when)
+        if not insert(envelope, scheduled_at):
+            return error('RATE_LIMITED', 'Please wait one second', 429)
+        # Not published now. The device's 30-second sync_request picks it up once due,
+        # which also covers server restarts and devices that are offline at that time.
+        return jsonify(message_id=envelope['message_id'], status='stored', scheduled_at=scheduled_at), 201
 
     @app.get('/api/device/weather')
     def device_weather():
