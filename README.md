@@ -4,7 +4,7 @@
 
 ## 1. 功能与验证状态
 
-当前版本覆盖 M0–M2：环境配置与 OLED 自检、MQTT 双向通信、网页英文留言及显示回执。代码已完成并通过本地模拟测试；真实 MQTT Broker、ESP32-S3 和 OLED 的端到端联调尚未完成，硬件状态为**待实测**。
+当前版本覆盖 M0–M2：环境配置与 OLED 自检、MQTT 双向通信、网页英文留言及显示回执；另已实现 RESTful 天气（M3）、远程爱心（M4）与时光胶囊（M5）。代码已完成并通过本地模拟测试；真实 MQTT Broker、ESP32-S3 和 OLED 的端到端联调尚未完成，硬件状态为**待实测**。
 
 | 功能 | 当前情况 |
 |---|---|
@@ -13,7 +13,10 @@
 | 留言展示 | 支持可打印 ASCII、自动分页、显示队列和有限去重 |
 | MQTT 通信 | 已实现下行指令、上行回执、重连订阅与补发；真实 Broker 待验证 |
 | 持久化 | SQLite 保存留言及显示事件，支持服务重启后查询 |
-| 后续扩展 | 时钟、天气、爱心、像素画、中文和定时留言尚未实现 |
+| 天气（F06） | 服务端缓存 Open-Meteo 天气，提供 `GET /api/device/weather`；设备空闲画面显示天气，实物待验证 |
+| 时光胶囊（F09） | 网页选择北京时间送达时间，到期前隐藏正文，到期后经同步下发 |
+| 远程爱心（F07） | 网页一键发送，设备播放 6 秒跳动爱心并回执，实物待验证 |
+| 后续扩展 | 时钟、像素画、中文和双城信息尚未实现 |
 
 详细设计见 [概要设计与实施计划](IMPLEMENTATION_PLAN.md)，验证范围见 [测试记录](docs/test-report.md)。
 
@@ -69,6 +72,8 @@ $env:ACCESS_TOKEN
 | `ACCESS_TOKEN` | HTTP API 共享邀请码，启动前必须设置 |
 | `DATABASE` | SQLite 路径，默认当前工作目录下的 `faraway.db` |
 | `HTTP_HOST` / `PORT` | Web 监听地址与端口，默认 `127.0.0.1:5000` |
+| `WEATHER_CITY` / `WEATHER_LAT` / `WEATHER_LON` | 天气城市名（OLED 显示，ASCII 1–16 字符）与坐标，默认上海 |
+| `WEATHER_TTL` | 天气缓存秒数，默认 `1200`，允许 900–1800 |
 
 完整配置参考见 [server/.env.example](server/.env.example)。程序不会自动加载 `.env`，需在启动终端设置环境变量。小组与设备标识允许字母、数字、下划线及连字符，长度为 1–64。
 
@@ -96,6 +101,7 @@ $env:ACCESS_TOKEN
 
 6. 先单独运行 `self_test.py`，记录串口扫描地址，并观察屏幕是否显示 `FARAWAY NOTES` 和 `OLED ready`。未找到配置地址时程序报错，需检查接线与地址。
 7. 自检通过后运行 `main.py`，或重启设备自动运行主程序。通过网页发送 `Hello!`，观察接收、显示和回执。
+8. 如需天气画面，在 `config.py` 中设置 `SERVER_URL`（如 `http://电脑局域网IP:5000`）和与服务端相同的 `ACCESS_TOKEN`，服务端启动前设置 `$env:HTTP_HOST = '0.0.0.0'`。`SERVER_URL` 为空时不获取天气，空闲画面保持原样。ESP32 官方固件通常自带 `requests`；串口提示找不到该模块时，在 REPL 运行 `mip.install('requests')`。
 
 安装驱动需要网络，也可通过联网电脑使用 `mpremote mip install` 安装。仅上传设备所需脚本和驱动，不上传服务端虚拟环境。
 
@@ -156,6 +162,9 @@ MQTTX 连接同一个 Broker，订阅 `iomt1/<GROUP_ID>/faraway/<DEVICE_ID>/#`�
 | 接口返回 401 | 检查网页邀请码与 `ACCESS_TOKEN` 是否一致 |
 | 接口返回 429 | 同一设备相邻两次留言需间隔至少 1 秒 |
 | 手机打不开网页 | 检查监听地址、电脑局域网 IP、网络及防火墙 |
+| 天气接口返回 503 | 服务端尚未成功访问 Open-Meteo，检查电脑网络；失败后 60 秒内不重试 |
+| 设备串口显示 `Weather failed` | 检查 `SERVER_URL`、`ACCESS_TOKEN`、服务端 `HTTP_HOST` 与防火墙；不影响留言 |
+| 时光胶囊到时间未送达 | 到期后需等待设备下一次同步（最多约 30 秒）；设备离线时开机后补发 |
 | MQTT 初始化提示不接受 `ssl_params` | 非 TLS 连接使用更新后的 `firmware/main.py`，该路径不传入 SSL 参数；启用 TLS 时仍需核对所安装客户端的接口及证书配置 |
 
 等待队列最多 16 条，去重缓存最多 64 条；每 30 秒请求同步，服务端每次最多补发 10 条。未进入队列的留言保留为 `stored`，后续同步继续尝试。缓存重启后丢失，当前不保证跨设备重启只显示一次。
@@ -174,9 +183,9 @@ MQTTX 连接同一个 Broker，订阅 `iomt1/<GROUP_ID>/faraway/<DEVICE_ID>/#`�
 
 | 路径 | 内容 |
 |---|---|
-| `firmware/` | 配置模板、自检、主程序、消息解析与显示管理 |
-| `server/` | Flask 接口、配置、SQLite、MQTT、网页与静态资源 |
-| `tests/` | API、固件逻辑与 MQTT 服务测试 |
+| `firmware/` | 配置模板、自检、主程序、消息解析、显示管理与天气获取（`weather_client.py`） |
+| `server/` | Flask 接口、配置、SQLite、MQTT、天气缓存（`weather.py`）、网页与静态资源 |
+| `tests/` | API、固件逻辑、MQTT 服务、天气、时光胶囊与爱心测试 |
 | `tools/mqtt_probe.py` | 独立 MQTT 订阅与发布工具 |
 | `tools/wifi_diagnostic.py` | 板端 Wi-Fi 扫描、状态及连接诊断 |
 | `docs/architecture.md` | 当前版本模块设计 |

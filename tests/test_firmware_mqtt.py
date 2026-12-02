@@ -6,7 +6,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from firmware import display_manager, message_handler, self_test
+from firmware import display_manager, message_handler, self_test, weather_client
 
 
 @pytest.fixture
@@ -21,7 +21,8 @@ def board_main(monkeypatch):
                                MQTT_TLS=False, MQTT_SSL_PARAMS={})
     for name, module in (("config", settings), ("self_test", self_test),
                          ("display_manager", display_manager),
-                         ("message_handler", message_handler)):
+                         ("message_handler", message_handler),
+                         ("weather_client", weather_client)):
         monkeypatch.setitem(sys.modules, name, module)
     path = Path(__file__).resolve().parents[1] / "firmware" / "main.py"
     spec = importlib.util.spec_from_file_location("board_main_test", path)

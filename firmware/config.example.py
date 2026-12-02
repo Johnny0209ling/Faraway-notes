@@ -12,3 +12,7 @@ SCL = 4
 SDA = 5
 OLED_HEIGHT = 32  # Confirm actual panel: 32 or 64
 OLED_ADDRESS = 0x3C  # Must be present in scan
+# Weather: Flask address reachable from the board, e.g. "http://192.168.1.10:5000".
+# Leave empty to disable weather. The board needs HTTP_HOST=0.0.0.0 on the server.
+SERVER_URL = ""
+ACCESS_TOKEN = ""  # Same invitation token as the server; do not commit the real value
